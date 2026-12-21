@@ -5,33 +5,43 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#fcfbf7">
   <title>Dayleaf · 每日英语精读</title>
-  <link rel="stylesheet" href="style.css">
-  <script defer src="lesson.js"></script>
-  <script defer src="app.js"></script>
+  <link rel="stylesheet" href="style.css?v=2">
+  <script defer src="app.js?v=2"></script>
 </head>
 <body>
   <header>
     <nav aria-label="主导航">
-      <a href="#today" class="brand" lang="en">
+      <a href="#daily" class="brand" lang="en">
         <svg width="38" height="34" viewBox="0 0 40 34" fill="currentColor" aria-hidden="true">
           <path d="M19 32C5 30 1 23 1 9c12 1 18 9 18 23Z"/>
           <path d="M21 32C21 14 26 7 39 4c0 16-5 26-18 28Z"/>
           <path d="M20 18C19 13 14 9 11 8c2-4 6-6 10-8 2 3 3 6 3 9-2 3-3 6-4 9Z" fill="#93ae60"/>
         </svg>Dayleaf
       </a>
-      <a href="#today" id="todayLink" aria-current="page">今日精读</a>
+      <a href="#daily" id="todayLink" aria-current="page">今日</a>
+      <a href="#library" id="libraryLink">文章库</a>
       <a href="#saved" id="savedLink"><i data-icon="bookmark"></i>生词本</a>
       <button id="theme" aria-label="切换夜间模式" title="切换夜间模式"><i data-icon="moon"></i></button>
     </nav>
   </header>
   <main>
-    <section id="today">
-      <img src="walk.jpg" class="cover" alt="晨光下，一位穿着橙色毛衣的女士和小狗在湖边散步">
-      <h1 lang="en">How Walking Sparks Creativity</h1>
+    <p id="status" role="status">正在打开今日精读…</p>
+    <section id="library" hidden>
+      <h1>文章库</h1>
+      <div class="filters">
+        <button id="all" aria-pressed="true">全部文章</button>
+        <button id="recent" aria-pressed="false">学习记录</button>
+      </div>
+      <div id="articles"></div>
+    </section>
+    <section id="today" hidden>
+      <a id="resume" class="hint" hidden></a>
+      <div id="cover" class="cover" role="img"></div>
+      <h1 id="headline" lang="en"></h1>
       <div class="meta">
-        <span class="level">B1 中级</span><span>生活科普</span>
-        <span><i data-icon="book"></i>198 词</span>
-        <span><i data-icon="clock"></i>约 5 分钟</span>
+        <span class="level">B1 中级</span><span id="topic"></span>
+        <span><i data-icon="book"></i><span id="count"></span></span>
+        <span id="date"></span>
       </div>
       <audio id="audio" preload="auto"></audio>
       <div class="sticky">
@@ -43,9 +53,9 @@
             <time id="elapsed">0:00</time>
             <div class="wave">
               <canvas aria-hidden="true"></canvas>
-              <input type="range" id="seek" min="0" max="73.392" value="0" step="0.01" aria-label="朗读进度">
+              <input type="range" id="seek" min="0" max="1" value="0" step="0.01" aria-label="朗读进度">
             </div>
-            <time>1:13</time>
+            <time id="duration"></time>
           </div>
           <button id="speed" title="切换播放速度" aria-label="播放速度 1 倍">1.0×</button>
           <button id="repeat" title="单句循环" aria-label="单句循环" aria-pressed="false"><i data-icon="repeat"></i></button>
@@ -60,7 +70,8 @@
       </div>
       <article id="passage" lang="en"></article>
       <section id="notes" hidden></section>
-      <footer>根据 <a href="https://news.stanford.edu/stories/2014/04/walking-vs-sitting-042414" target="_blank" rel="noopener">Stanford Report</a> 研究报道改写 · AI 美式朗读</footer>
+      <button id="complete" aria-pressed="false">标记为已学完</button>
+      <footer><span id="source">根据 <a href="https://news.stanford.edu/stories/2014/04/walking-vs-sitting-042414" target="_blank" rel="noopener">Stanford Report</a> 研究报道改写</span> · AI 美式朗读</footer>
     </section>
     <section id="saved" hidden>
       <h1>生词本</h1>

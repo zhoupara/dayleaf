@@ -1,0 +1,45 @@
+[
+  {
+    "id": "2026-12-20",
+    "title": "How Walking Sparks Creativity",
+    "cover": "walk",
+    "topic": "生活科普",
+    "words": 198,
+    "original": true
+  },
+  {
+    "id": "2026-12-21",
+    "title": "The Train That Waited",
+    "cover": "train",
+    "topic": "英语故事",
+    "words": 166
+  },
+  {
+    "id": "2026-12-22",
+    "title": "A Bookmark for Two",
+    "cover": "books",
+    "topic": "英语故事",
+    "words": 130
+  },
+  {
+    "id": "2026-12-23",
+    "title": "A Light Across the Water",
+    "cover": "coast",
+    "topic": "英语故事",
+    "words": 130
+  },
+  {
+    "id": "2026-12-24",
+    "title": "The Long Way to Work",
+    "cover": "walk",
+    "topic": "英语故事",
+    "words": 115
+  },
+  {
+    "id": "2026-12-25",
+    "title": "A Ticket to Anywhere",
+    "cover": "train",
+    "topic": "英语故事",
+    "words": 127
+  }
+]

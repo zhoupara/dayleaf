@@ -238,3 +238,54 @@ h3 { margin: 26px 0 10px; font-size: 1.12rem }
   .meta { gap: 8px }
   #savedLink svg { display: none }
 }
+
+.cover {
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+.walk { background-image: url("walk.jpg") }
+.train, .books, .coast { background-image: url("panels.jpg"); background-size: 102% auto }
+.train { background-position: center 4% }
+.coast { background-position: center 96% }
+#library h1 { line-height: 1.4; font-family: inherit; font-size: 1.8rem }
+.filters { display: flex; gap: 22px; margin-bottom: 16px; color: var(--muted) }
+.filters [aria-pressed=true] { border-bottom: 2px solid var(--accent) }
+.story { display: flex; align-items: center; gap: 22px; padding: 18px 0; border-bottom: 1px solid var(--line) }
+.story .cover { width: 31%; aspect-ratio: 2; border-radius: 12px; flex: none }
+.story .cover:not(.walk) { background-size: 154% auto }
+.story .train { background-position: center 0.5% }
+.story .coast { background-position: center 99.5% }
+.story b { display: block; font: bold 1.45rem/1.22 var(--serif); margin: 5px 0 }
+.story span, .entry a { font-size: .9rem; color: var(--accent) }
+.story small { font-size: .84rem; color: var(--muted) }
+.entry a { display: inline-block; margin-top: 10px; text-decoration: underline }
+.hint { display: block; color: var(--accent); margin-bottom: 15px; font-size: .9rem; font-weight: 500 }
+#complete { display: flex; margin: 28px auto 0; border-radius: 24px; background: var(--sage); color: var(--accent); padding: 9px 24px }
+#complete[aria-pressed=true] { color: var(--paper); background: var(--accent) }
+.player button:disabled { opacity: .6 }
+@media(max-width: 680px) {
+  nav { gap: 14px }
+  #savedLink svg { display: none }
+  .cover:not(.walk) { background-size: 125% auto }
+  .train { background-position: center 0.5% }
+  .coast { background-position: center 99.5% }
+  .story { gap: 13px }
+  .story .cover { aspect-ratio: 1.25; width: 32% }
+  .story .cover:not(.walk) { background-size: 246% auto }
+  .story b { font-size: 1.13rem }
+  .story small, .story span { font-size: .81rem }
+}
+@media(max-width: 375px) {
+  nav { gap: 9px; font-size: .85rem }
+  .brand { font-size: 1.3rem; gap: 3px }
+  .brand svg { width: 24px }
+}
+
+header { position: sticky; top: 0; z-index: 2; background: var(--paper) }
+.sticky { top: 75px }
+.sentence { scroll-margin-top: 200px }
+@media(max-width:680px) {
+  .sticky { top: 63px }
+  .sentence { scroll-margin-top: 220px }
+}

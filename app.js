@@ -37,29 +37,253 @@ function showNotice(message) {
   $("notice").hidden = false;
   noticeTimer = setTimeout(() => $("notice").hidden = true, 2500);
 }
-const saved = new Set(load("words", []));
+const dayInChina = () => new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit"
+}).format(new Date());
+const progress = id => load("progress." + id, {});
+const formatTime = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+const saved = load("bookmarks", {});
 let bilingual = load("bilingual", false);
 let fontIndex = load("font", 0);
 let current = 0;
 let looping = false;
 let selectedWord;
 let wasRead = false;
-const paragraphEnds = [2, 5, 9, 11, 14];
 const sentenceNodes = [];
-const wordMatches = expressions.map(word => sentences.findIndex(s => s.en.includes(word.phrase)));
+let catalog = [];
+let active;
+let sentences = [], waveform = [], expressions = [], structures = [];
+let visit;
+let session = 0;
+let restoring = false;
+let recentOnly = false;
+let changedDay = dayInChina();
+history.scrollRestoration = "manual";
 
-// Some static servers ignore byte ranges. A local blob keeps sentence seeking available.
-async function loadRecording() {
+function capture() {
+  if (!active || restoring) return;
+  visit.y = window.scrollY;
+  visit.notes = !$("notes").hidden;
+  visit.time = Number(seek.value);
+  visit.at = Date.now();
+  persist("progress." + active.id, visit);
+  persist("last", active.id);
+}
+let saveTimer;
+function saveSoon() {
+  if (!active || restoring || saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    capture();
+  }, 400);
+}
+window.addEventListener("scroll", saveSoon, {passive: true});
+window.addEventListener("pagehide", capture);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) capture();
+  else refreshDate();
+});
+
+async function json(path) {
+  const response = await fetch(path, {cache: "no-cache"});
+  if (!response.ok) throw new Error("Missing lesson");
+  return response.json();
+}
+async function getCatalog() {
+  const items = await json("library.json?date=" + dayInChina());
+  catalog = items.filter(item => item.id <= dayInChina()).reverse();
+}
+function today() { return catalog[0]; }
+function coverClass(item) { return "cover " + item.cover; }
+function dateLabel(item) {
+  return item.original ? "创刊篇" : item.id.slice(5).replace("-", " 月 ") + " 日";
+}
+function renderLibrary() {
+  const rows = $("articles");
+  rows.replaceChildren();
+  $("all").setAttribute("aria-pressed", !recentOnly);
+  $("recent").setAttribute("aria-pressed", recentOnly);
+  let list = catalog.map(item => ({item, state: progress(item.id)}));
+  if (recentOnly) list = list.filter(x => x.state.at).sort((a,b) => b.state.at - a.state.at);
+  if (!list.length) rows.textContent = "打开一篇文章后，就能在这里找到它。";
+  for (const {item, state} of list) {
+    const row = document.createElement("a");
+    row.href = "#read/" + item.id;
+    row.className = "story";
+    row.innerHTML = '<div></div><div><small></small><b lang="en"></b><span></span></div>';
+    row.firstChild.className = coverClass(item);
+    row.querySelector("small").textContent = (item.original ? dateLabel(item) : item.id) + " · " + item.words + " 词";
+    row.querySelector("b").textContent = item.title;
+    const status = state.done ? "已学完" : state.at ? "继续学习" : "未读";
+    row.querySelector("span").textContent = status + (state.time ? " · " + formatTime(state.time) : "");
+    rows.append(row);
+  }
+}
+$("all").onclick = () => { recentOnly = false; renderLibrary(); };
+$("recent").onclick = () => { recentOnly = true; renderLibrary(); };
+function updateDone() {
+  $("complete").textContent = visit.done ? "已学完 · 撤销" : "标记为已学完";
+  $("complete").setAttribute("aria-pressed", !!visit.done);
+}
+$("complete").onclick = () => {
+  visit.done = !visit.done;
+  updateDone();
+  capture();
+};
+function showHint(item, text) {
+  $("resume").textContent = text + " · " + item.title;
+  $("resume").href = "#read/" + item.id;
+  $("resume").hidden = false;
+}
+async function refreshDate() {
+  if (document.hidden || changedDay === dayInChina()) return;
+  try {
+    await getCatalog();
+    if (today().id === dayInChina()) changedDay = dayInChina();
+    if (active && active.id !== today().id) {
+      showHint(today(), "今日新篇");
+      $("todayLink").textContent = "今日 ·";
+    }
+    if (!$("library").hidden) renderLibrary();
+  } catch { /* Retry on the next visible minute. */ }
+}
+setInterval(refreshDate, 60000);
+
+async function loadRecording(item, route) {
+  const path = item.original ? "reading.mp3" : "lessons/" + item.id + ".mp3";
   const controls = document.querySelectorAll(".player button, #seek");
   controls.forEach(control => control.disabled = true);
+  let src = path;
   try {
-    const response = await fetch("reading.mp3");
-    if (!response.ok) throw new Error(response.statusText);
-    audio.src = URL.createObjectURL(await response.blob());
+    const response = await fetch(path);
+    if (!response.ok) throw new Error("Recording unavailable");
+    const blob = await response.blob();
+    if (route !== session) return;
+    src = URL.createObjectURL(blob);
   } catch {
-    audio.src = "reading.mp3";
+    if (route !== session) return;
   }
+  audio.src = src;
+  audio.playbackRate = load("speed", 1);
+  $("speed").setAttribute("aria-label", "播放速度 " + audio.playbackRate + " 倍");
+  $("speed").textContent = audio.playbackRate === 1 ? "1.0×" : audio.playbackRate + "×";
+  if (visit.time) audio.currentTime = visit.time;
   controls.forEach(control => control.disabled = false);
+}
+
+async function openArticle(item, route, last) {
+  const lesson = await json("lessons/" + item.id + ".json");
+  if (route !== session) return;
+  active = item;
+  visit = progress(item.id);
+  restoring = true;
+  ({sentences, expressions, structures, waveform} = lesson);
+  for (const word of expressions) {
+    word.key = item.id + "|" + word.phrase;
+    word.example = sentences[word.index].en;
+    word.article = item.id;
+  }
+  expressions.sort((a,b) => a.index - b.index ||
+    a.example.indexOf(a.phrase) - b.example.indexOf(b.phrase));
+  $("headline").textContent = item.title;
+  $("topic").textContent = item.topic;
+  $("count").textContent = item.words + " 词";
+  $("date").textContent = dateLabel(item);
+  $("cover").className = coverClass(item);
+  $("cover").setAttribute("aria-label", item.title);
+  $("resume").hidden = true;
+  if (item.id !== today().id) showHint(today(), "今日精读");
+  else if (last && last.id !== item.id && !progress(last.id).done) showHint(last, "继续上次");
+  if (!item.original) $("source").textContent = "Dayleaf · AI 英语故事";
+  else $("source").innerHTML = originalSource;
+  seek.max = lesson.duration;
+  seek.value = visit.time || 0;
+  $("duration").textContent = formatTime(lesson.duration);
+  $("elapsed").textContent = formatTime(Number(seek.value));
+  wasRead = !!visit.time;
+  current = Math.max(0, sentences.findLastIndex(s => s.start <= Number(seek.value)));
+  $("today").hidden = false;
+  renderPassage();
+  renderLists();
+  showTab(!visit.notes);
+  updateDone();
+  drawWave();
+  loadRecording(item, route);
+  window.scrollTo(0, visit.y || 0);
+  restoring = false;
+  capture();
+}
+const originalSource = $("source").innerHTML;
+function leaveArticle() {
+  capture();
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  active = null;
+  audio.pause();
+  if (audio.src.startsWith("blob:")) URL.revokeObjectURL(audio.src);
+  audio.removeAttribute("src");
+  audio.load();
+  looping = false;
+  $("repeat").setAttribute("aria-pressed", false);
+  updatePlayButton();
+}
+async function navigate() {
+  const route = ++session;
+  leaveArticle();
+  $("todayLink").textContent = "今日";
+  const hash = location.hash;
+  const last = catalog.find(item => item.id === load("last", ""));
+  const requested = catalog.find(item => hash === "#read/" + item.id);
+  const item = requested || (!hash && last && !progress(last.id).done ? last : today());
+  const view = hash === "#saved" ? "saved" : hash === "#library" ? "library" : "today";
+  for (const name of ["saved", "library", "today"]) {
+    $(name).hidden = true;
+    $(name + "Link").removeAttribute("aria-current");
+  }
+  $(view === "today" && item !== today() ? "libraryLink" : view + "Link").setAttribute("aria-current", "page");
+  window.scrollTo(0, 0);
+  $("status").hidden = true;
+  $("notice").hidden = true;
+  if (view === "today") {
+    try {
+      await openArticle(item, route, last);
+    } catch {
+      if (route === session) showError();
+    }
+  } else {
+    $(view).hidden = false;
+    if (view === "library") renderLibrary();
+    else renderSaved();
+  }
+}
+function showError() {
+  $("status").hidden = false;
+  $("status").innerHTML = '暂时无法载入文章。<button class="back">重新加载</button>';
+  $("status").querySelector("button").onclick = () => location.reload();
+}
+async function init() {
+  await getCatalog();
+  const oldWords = load("words", []);
+  if (oldWords.length && !load("migrated", false)) {
+    const original = catalog.find(item => item.original);
+    const lesson = await json("lessons/" + original.id + ".json");
+    for (const word of lesson.expressions) {
+      if (!oldWords.includes(word.phrase)) continue;
+      const key = original.id + "|" + word.phrase;
+      saved[key] = {...word, key, article: original.id, example: lesson.sentences[word.index].en};
+    }
+    persist("bookmarks", saved);
+    persist("migrated", true);
+  }
+  window.addEventListener("hashchange", navigate);
+  $("todayLink").onclick = document.querySelector(".brand").onclick = event => {
+    if (location.hash === "#daily") {
+      event.preventDefault();
+      if (active !== today()) navigate();
+      else window.scrollTo(0, 0);
+    }
+  };
+  await navigate();
 }
 
 function renderPassage() {
@@ -80,7 +304,7 @@ function renderPassage() {
     };
     let offset = 0;
     expressions.forEach((word, i) => {
-      if (wordMatches[i] !== index) return;
+      if (word.index !== index) return;
       const start = en.indexOf(word.phrase);
       sentence.append(en.slice(offset, start));
       const button = document.createElement("button");
@@ -100,10 +324,10 @@ function renderPassage() {
       const translation = document.createElement("span");
       translation.lang = "zh-CN";
       translation.className = "translation";
-      translation.textContent = translations[index];
+      translation.textContent = sentences[index].zh;
       paragraph.append(translation);
     }
-    if (bilingual || paragraphEnds.includes(index)) {
+    if (bilingual || (index + 1) % 3 === 0 || index === sentences.length - 1) {
       $("passage").append(paragraph);
       paragraph = document.createElement("p");
     }
@@ -112,7 +336,7 @@ function renderPassage() {
   updateHighlight(false);
 }
 function updateSaveButton(button, word, withLabel) {
-  const marked = saved.has(word.phrase);
+  const marked = !!saved[word.key];
   button.innerHTML = icon("bookmark", marked);
   button.setAttribute("aria-pressed", marked);
   button.title = marked ? "移出生词本" : "加入生词本";
@@ -129,9 +353,9 @@ function openDefinition(word) {
   $("definition").showModal();
 }
 function toggleWord(word) {
-  if (saved.has(word.phrase)) saved.delete(word.phrase);
-  else saved.add(word.phrase);
-  persist("words", [...saved]);
+  if (saved[word.key]) delete saved[word.key];
+  else saved[word.key] = word;
+  persist("bookmarks", saved);
   renderLists();
 }
 $("save").onclick = () => {
@@ -147,29 +371,45 @@ $("definition").onclick = e => {
   }
 };
 
-function renderLists() {
-  $("notes").innerHTML = "<h3>重点词汇与短语</h3>";
+function renderEntry(target, word) {
+  const entry = document.createElement("div");
+  entry.className = "entry";
+  entry.innerHTML = '<button></button><b lang="en"></b><span></span><p class="example" lang="en"></p><p></p>';
+  entry.querySelector("b").textContent = word.term || word.phrase;
+  entry.querySelector("span").textContent = word.meaning;
+  entry.querySelector(".example").textContent = word.example;
+  entry.lastChild.textContent = word.note;
+  const button = entry.querySelector("button");
+  updateSaveButton(button, word, false);
+  button.onclick = () => toggleWord(word);
+  if (target === "collection") {
+    const link = document.createElement("a");
+    link.href = "#read/" + word.article;
+    link.textContent = catalog.find(item => item.id === word.article)?.title || "原文";
+    entry.append(link);
+  }
+  $(target).append(entry);
+}
+function renderSaved() {
   $("collection").replaceChildren();
-  expressions.forEach((word, index) => {
-    for (const target of ["notes", "collection"]) {
-      if (target === "collection" && !saved.has(word.phrase)) continue;
-      const entry = document.createElement("div");
-      entry.className = "entry";
-      entry.innerHTML = `<button></button><b lang="en">${word.term || word.phrase}</b> ${word.meaning}
-        <p class="example" lang="en">${sentences[wordMatches[index]].en}</p><p>${word.note}</p>`;
-      const button = entry.querySelector("button");
-      updateSaveButton(button, word, false);
-      button.onclick = () => toggleWord(word);
-      $(target).append(entry);
-    }
-  });
+  for (const word of Object.values(saved).reverse()) renderEntry("collection", word);
+  if (!Object.keys(saved).length) {
+    $("collection").innerHTML = '<div class="empty">点击原文中的绿色词语，就能把它加入生词本。<br><a class="back" href="#daily">回到今日精读</a></div>';
+  }
+}
+function renderLists() {
+  if (!active) return renderSaved();
+  $("notes").innerHTML = "<h3>重点词汇与短语</h3>";
+  expressions.forEach(word => renderEntry("notes", word));
   $("notes").insertAdjacentHTML("beforeend", "<h3>句型解析</h3>");
   for (const item of structures) {
-    $("notes").insertAdjacentHTML("beforeend", `<div class="entry"><b lang="en">${item.name}</b>
-      <p class="example" lang="en">${sentences[item.index].en}</p><p>${item.note}</p></div>`);
-  }
-  if (!saved.size) {
-    $("collection").innerHTML = '<div class="empty">点击原文中的绿色词语，就能把它加入生词本。<br><a class="back" href="#today">回到今日精读</a></div>';
+    const entry = document.createElement("div");
+    entry.className = "entry";
+    entry.innerHTML = '<b lang="en"></b><p class="example" lang="en"></p><p></p>';
+    entry.firstChild.textContent = item.name;
+    entry.querySelector(".example").textContent = sentences[item.index].en;
+    entry.lastChild.textContent = item.note;
+    $("notes").append(entry);
   }
 }
 function showTab(reading) {
@@ -179,6 +419,7 @@ function showTab(reading) {
   $("learn").setAttribute("aria-pressed", !reading);
   $("bilingual").hidden = !reading;
   $("font").hidden = !reading;
+  capture();
 }
 $("read").onclick = () => showTab(true);
 $("learn").onclick = () => showTab(false);
@@ -208,20 +449,9 @@ $("theme").onclick = () => {
   setTheme(dark);
   persist("dark", dark);
 };
-function navigate() {
-  const viewingSaved = location.hash === "#saved";
-  if (viewingSaved) audio.pause();
-  $("saved").hidden = !viewingSaved;
-  $("today").hidden = viewingSaved;
-  $(viewingSaved ? "savedLink" : "todayLink").setAttribute("aria-current", "page");
-  $(viewingSaved ? "todayLink" : "savedLink").removeAttribute("aria-current");
-  window.scrollTo(0, 0);
-}
-window.addEventListener("hashchange", navigate);
-
 function drawWave() {
   const width = canvas.clientWidth;
-  if (!width) return;
+  if (!width || !waveform.length) return;
   const height = canvas.clientHeight;
   const scale = window.devicePixelRatio || 1;
   canvas.width = width * scale;
@@ -255,6 +485,8 @@ function updateHighlight(follow) {
   }
 }
 function syncTime() {
+  if (!active || !audio.readyState || !audio.src) return;
+  saveSoon();
   const time = audio.currentTime;
   seek.value = time;
   $("elapsed").textContent = Math.floor(time / 60) + ":" + String(Math.floor(time % 60)).padStart(2, "0");
@@ -272,6 +504,7 @@ function startAudio() {
   });
 }
 function playSentence(index) {
+  if ($("play").disabled) return showNotice("正在载入音频…");
   current = index;
   audio.currentTime = sentences[index].start;
   startAudio();
@@ -297,7 +530,7 @@ audio.onplay = () => {
   cancelAnimationFrame(loopFrame);
   checkLoop();
 };
-audio.onpause = updatePlayButton;
+audio.onpause = () => { updatePlayButton(); if (audio.readyState) capture(); };
 audio.ontimeupdate = () => {
   if (looping && !audio.paused && audio.currentTime >= sentences[current + 1]?.start) {
     audio.currentTime = sentences[current].start;
@@ -308,6 +541,9 @@ audio.onended = () => {
   if (looping) playSentence(current);
   else {
     wasRead = false;
+    audio.currentTime = 0;
+    syncTime();
+    capture();
     updateHighlight(false);
   }
 };
@@ -324,6 +560,7 @@ $("speed").onclick = () => {
   const speeds = [1, 1.25, 1.5, .75, .9];
   const rate = speeds[(speeds.indexOf(audio.playbackRate) + 1) % speeds.length];
   audio.playbackRate = rate;
+  persist("speed", rate);
   $("speed").textContent = rate === 1 ? "1.0×" : rate + "×";
   $("speed").setAttribute("aria-label", "播放速度 " + rate + " 倍");
 };
@@ -335,9 +572,6 @@ $("repeat").onclick = () => {
   showNotice(looping ? "单句循环已开启" : "已恢复连续播放");
 };
 applyFont();
-loadRecording();
-renderPassage();
-renderLists();
-navigate();
 setTheme(load("dark", false));
 new ResizeObserver(drawWave).observe(canvas);
+init().catch(showError);
