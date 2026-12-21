@@ -51,6 +51,7 @@ let selectedWord;
 let wasRead = false;
 const sentenceNodes = [];
 let catalog = [];
+let editions = [];
 let active;
 let sentences = [], waveform = [], expressions = [], structures = [];
 let visit;
@@ -85,13 +86,16 @@ document.addEventListener("visibilitychange", () => {
 });
 
 async function json(path) {
-  const response = await fetch(path, {cache: "no-cache"});
+  const response = await fetch(path);
   if (!response.ok) throw new Error("Missing lesson");
   return response.json();
 }
 async function getCatalog() {
-  const items = await json("library.json?date=" + dayInChina());
-  catalog = items.filter(item => item.id <= dayInChina()).reverse();
+  const day = dayInChina();
+  if (!editions.some(item => item.id === day)) {
+    editions = await json("library.json?date=" + day);
+  }
+  catalog = editions.filter(item => item.id <= day).reverse();
 }
 function today() { return catalog[0]; }
 function coverClass(item) { return "cover " + item.cover; }
@@ -172,8 +176,11 @@ async function loadRecording(item, route) {
 }
 
 async function openArticle(item, route, last) {
+  $("status").textContent = "正在打开 " + item.title + "…";
+  $("status").hidden = false;
   const lesson = await json("lessons/" + item.id + ".json");
   if (route !== session) return;
+  $("status").hidden = true;
   active = item;
   visit = progress(item.id);
   restoring = true;
@@ -194,8 +201,15 @@ async function openArticle(item, route, last) {
   $("resume").hidden = true;
   if (item.id !== today().id) showHint(today(), "今日精读");
   else if (last && last.id !== item.id && !progress(last.id).done) showHint(last, "继续上次");
-  if (!item.original) $("source").textContent = "Dayleaf · AI 英语故事";
-  else $("source").innerHTML = originalSource;
+  if (item.original) $("source").innerHTML = originalSource;
+  else if (item.source?.startsWith("https://")) {
+    const link = document.createElement("a");
+    link.href = item.source;
+    link.rel = "noopener";
+    link.target = "_blank";
+    link.textContent = new URL(item.source).hostname;
+    $("source").replaceChildren("根据 ", link, " 改写");
+  } else $("source").textContent = "Dayleaf · AI 英语故事";
   seek.max = lesson.duration;
   seek.value = visit.time || 0;
   $("duration").textContent = formatTime(lesson.duration);
@@ -232,7 +246,8 @@ async function navigate() {
   leaveArticle();
   $("todayLink").textContent = "今日";
   const hash = location.hash;
-  const last = catalog.find(item => item.id === load("last", ""));
+  const lastId = load("last", "");
+  const last = catalog.find(item => item.id === lastId);
   const requested = catalog.find(item => hash === "#read/" + item.id);
   const item = requested || (!hash && last && !progress(last.id).done ? last : today());
   const view = hash === "#saved" ? "saved" : hash === "#library" ? "library" : "today";
@@ -303,7 +318,7 @@ function renderPassage() {
       }
     };
     let offset = 0;
-    expressions.forEach((word, i) => {
+    expressions.forEach(word => {
       if (word.index !== index) return;
       const start = en.indexOf(word.phrase);
       sentence.append(en.slice(offset, start));

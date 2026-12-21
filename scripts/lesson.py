@@ -104,6 +104,9 @@ def publish(day, data):
     title = data["title"].strip()
     if not title or any(item["title"].casefold() == title.casefold() or item["id"] == day for item in catalog):
         raise ValueError("Duplicate date or title")
+    source = data.get("source")
+    if source and not re.match(r"^https://[a-zA-Z0-9.-]+/", source):
+        raise ValueError("Expected an HTTPS source")
     lesson = prepare(data)
     sentences = lesson["sentences"]
     dest = Path("lessons") / day
@@ -127,7 +130,7 @@ def publish(day, data):
         lesson["duration"] = duration
         audio.write_bytes(recording.read_bytes())
     write_json(dest.with_suffix(".json"), lesson)
-    catalog.append(dict(id=day, title=title, cover=data["cover"], topic="英语故事",
+    catalog.append(dict(id=day, title=title, cover=data["cover"], topic=data.get("topic", "英语故事"), source=source,
                         words=sum(len(s["en"].split()) for s in sentences)))
     write_json(INDEX, sorted(catalog, key=lambda item: item["id"]))
 

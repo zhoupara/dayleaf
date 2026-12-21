@@ -41,5 +41,29 @@
     "cover": "train",
     "topic": "英语故事",
     "words": 127
+  },
+  {
+    "id": "2026-12-26",
+    "title": "The Watch in the Pocket",
+    "cover": "books",
+    "topic": "经典文学",
+    "source": "https://www.gutenberg.org/files/11/11-h/11-h.htm",
+    "words": 126
+  },
+  {
+    "id": "2026-12-27",
+    "title": "The Beach That Disappeared",
+    "cover": "coast",
+    "topic": "自然科普",
+    "source": "https://oceanservice.noaa.gov/facts/tides.html",
+    "words": 135
+  },
+  {
+    "id": "2026-12-28",
+    "title": "A Train Above the Track",
+    "cover": "train",
+    "topic": "科技英语",
+    "source": "https://www.energy.gov/articles/how-maglev-works",
+    "words": 136
   }
 ]
