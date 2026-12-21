@@ -289,3 +289,35 @@ header { position: sticky; top: 0; z-index: 2; background: var(--paper) }
   .sticky { top: 63px }
   .sentence { scroll-margin-top: 220px }
 }
+
+#voice {
+  width: auto;
+  min-width: 76px;
+  border-radius: 8px;
+  color: var(--accent);
+  font-size: .9rem;
+  font-weight: 600;
+  gap: 3px;
+}
+#voice svg, .preview svg { width: 16px; height: 16px }
+#voiceClose { position: absolute; top: 12px; right: 12px; width: 42px }
+#voiceTitle { font: inherit; font-size: 1.3rem; font-weight: 650; margin-bottom: 18px }
+.voiceRow { display: flex; gap: 10px; align-items: center; border-top: 1px solid var(--line) }
+.voiceChoice { flex: 1; justify-content: start; min-height: 60px; gap: 10px; text-align: left }
+.voiceChoice small { color: var(--muted); font-size: .91rem }
+.voiceChoice:disabled { opacity: .5 }
+.radio { width: 17px; height: 17px; border: 1px solid var(--wave); border-radius: 50%; flex: none }
+.voiceChoice[aria-pressed=true] .radio { border: 5px solid var(--accent) }
+.preview { color: var(--accent); font-size: .9rem; padding-inline: 9px; border-radius: 12px }
+.preview[aria-pressed=true], .preview:hover { background: var(--sage) }
+#voiceMessage { margin: 14px 0 0; color: var(--muted); font-size: .875rem }
+@media(max-width: 680px) {
+  #voice { min-width: 72px; font-size: .86rem; min-height: 38px }
+  .track { gap: 9px }
+  .voiceChoice { flex-wrap: wrap; gap: 6px; padding: 9px 0 }
+  .voiceChoice small { font-size: .86rem }
+}
+@media(max-width: 350px) {
+  .track { gap: 6px }
+  .voiceChoice small { width: 100%; padding-left: 23px }
+}

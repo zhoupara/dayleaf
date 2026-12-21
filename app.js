@@ -4,6 +4,7 @@ const seek = $("seek");
 const canvas = document.querySelector("canvas");
 const root = document.documentElement;
 const paths = {
+  chevron: "M6 9l6 6 6-6",
   bookmark: "M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1Z",
   moon: "M21 13a9 9 0 1 1-10-10 7.6 7.6 0 0 0 10 10Z",
   sun: "M12 7a5 5 0 1 0 .01 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4",
@@ -66,6 +67,7 @@ function capture() {
   visit.y = window.scrollY;
   visit.notes = !$("notes").hidden;
   visit.time = Number(seek.value);
+  visit.voice = voice;
   visit.at = Date.now();
   persist("progress." + active.id, visit);
   persist("last", active.id);
@@ -153,38 +155,181 @@ async function refreshDate() {
 }
 setInterval(refreshDate, 60000);
 
-async function loadRecording(item, route) {
-  const path = item.original ? "reading.mp3" : "lessons/" + item.id + ".mp3";
-  const controls = document.querySelectorAll(".player button, #seek");
-  controls.forEach(control => control.disabled = true);
-  let src = path;
+const voices = {
+  christopher: {name: "Christopher", label: "美式男声"},
+  aria: {name: "Aria", label: "美式女声"},
+  oliver: {name: "Oliver", label: "英式男声"},
+  hollie: {name: "Hollie", label: "英式女声"}
+};
+const sample = $("sample");
+const picker = $("voices");
+const playbackControls = document.querySelectorAll(".player button:not(#voice), #seek");
+let tracks;
+let voice;
+let resumeAfterPicker = false;
+let request;
+let previewButton;
+
+function showTrack(key, time) {
+  voice = key;
+  const track = tracks[key];
+  waveform = track.waveform;
+  sentences.forEach((s, i) => s.start = track.starts[i]);
+  seek.max = track.duration;
+  seek.value = time;
+  $("duration").textContent = formatTime(track.duration);
+  $("elapsed").textContent = formatTime(time);
+  current = Math.max(0, track.starts.findLastIndex(start => start <= time));
+  wasRead = time > 0;
+  $("voiceLabel").textContent = voices[key].label;
+  $("narrator").textContent = "AI " + voices[key].label + " · " + voices[key].name;
+  drawWave();
+}
+
+function positionFor(key) {
+  const previous = tracks[visit.voice || "aria"];
+  if (!visit.time || !previous) return 0;
+  if (tracks[key] === previous) return visit.time;
+  const index = previous.starts.findLastIndex(start => start <= visit.time);
+  return tracks[key].starts[index] || 0;
+}
+
+async function loadRecording(key, resume = false) {
+  request?.abort();
+  const controller = new AbortController();
+  request = controller;
+  const track = tracks[key];
+  const time = positionFor(key);
+  playbackControls.forEach(button => button.disabled = true);
+  $("voiceLabel").textContent = "载入中";
   try {
-    const response = await fetch(path);
+    const response = await fetch(track.path, {signal: controller.signal});
     if (!response.ok) throw new Error("Recording unavailable");
     const blob = await response.blob();
-    if (route !== session) return;
-    src = URL.createObjectURL(blob);
-  } catch {
-    if (route !== session) return;
+    if (controller.signal.aborted) return;
+    if (!blob.size) throw new Error("Empty recording");
+    if (audio.src.startsWith("blob:")) URL.revokeObjectURL(audio.src);
+    audio.src = URL.createObjectURL(blob);
+    showTrack(key, time);
+    audio.playbackRate = load("speed", 1);
+    $("speed").setAttribute("aria-label", "播放速度 " + audio.playbackRate + " 倍");
+    $("speed").textContent = audio.playbackRate === 1 ? "1.0×" : audio.playbackRate + "×";
+    if (time) audio.currentTime = time;
+    updateHighlight(false);
+    capture();
+    if (resume) startAudio();
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    if (!audio.src && key !== "aria") {
+      showNotice("此声音暂时无法加载，已改用美式女声。");
+      return loadRecording("aria", resume);
+    }
+    $("voiceLabel").textContent = voices[voice].label;
+    showNotice("音频加载失败，请点声音名称重试。");
+  } finally {
+    if (request === controller) {
+      playbackControls.forEach(button => button.disabled = !audio.src);
+      request = null;
+    }
   }
-  audio.src = src;
-  audio.playbackRate = load("speed", 1);
-  $("speed").setAttribute("aria-label", "播放速度 " + audio.playbackRate + " 倍");
-  $("speed").textContent = audio.playbackRate === 1 ? "1.0×" : audio.playbackRate + "×";
-  if (visit.time) audio.currentTime = visit.time;
-  controls.forEach(control => control.disabled = false);
 }
+
+function stopSample() {
+  sample.pause();
+  if (previewButton) {
+    previewButton.innerHTML = icon("play") + "试听";
+    previewButton.setAttribute("aria-pressed", "false");
+  }
+  previewButton = null;
+}
+sample.onended = stopSample;
+function preview(key, button) {
+  const playing = previewButton === button;
+  stopSample();
+  if (playing) return;
+  previewButton = button;
+  button.innerHTML = icon("pause") + "停止";
+  button.setAttribute("aria-pressed", "true");
+  sample.src = "samples/" + key + ".mp3";
+  sample.play().catch(error => {
+    if (error.name === "AbortError" || previewButton !== button) return;
+    stopSample();
+    $("voiceMessage").textContent = "试听加载失败，请重新试听。";
+  });
+}
+
+function chooseVoice(key) {
+  const resume = resumeAfterPicker;
+  resumeAfterPicker = false;
+  stopSample();
+  picker.close();
+  persist("voice", key);
+  if (voice === key && audio.src && !request) {
+    if (resume) startAudio();
+    return;
+  }
+  loadRecording(key, resume);
+}
+
+$("voice").onclick = () => {
+  resumeAfterPicker = !audio.paused;
+  audio.pause();
+  syncTime();
+  capture();
+  $("voiceOptions").replaceChildren();
+  $("voiceMessage").textContent = "点试听比较同一句英文，点声音名称切换。";
+  for (const [key, option] of Object.entries(voices)) {
+    const row = document.createElement("div");
+    row.className = "voiceRow";
+    const select = document.createElement("button");
+    select.className = "voiceChoice";
+    select.dataset.voice = key;
+    select.setAttribute("aria-pressed", key === voice);
+    select.disabled = !tracks[key];
+    select.innerHTML = '<span class="radio"></span>' + option.label + '<small lang="en">' + option.name + '</small>';
+    select.onclick = () => chooseVoice(key);
+    const listen = document.createElement("button");
+    listen.className = "preview";
+    listen.innerHTML = icon("play") + "试听";
+    listen.setAttribute("aria-label", "试听" + option.label + " " + option.name);
+    listen.setAttribute("aria-pressed", "false");
+    listen.onclick = () => preview(key, listen);
+    row.append(select, listen);
+    $("voiceOptions").append(row);
+  }
+  picker.showModal();
+};
+$("voiceClose").onclick = () => picker.close();
+picker.onclose = () => {
+  stopSample();
+  if (resumeAfterPicker && active) startAudio();
+  resumeAfterPicker = false;
+};
 
 async function openArticle(item, route, last) {
   $("status").textContent = "正在打开 " + item.title + "…";
   $("status").hidden = false;
-  const lesson = await json("lessons/" + item.id + ".json");
+  const lesson = await json("lessons/" + item.id + ".json?v=4");
   if (route !== session) return;
   $("status").hidden = true;
   active = item;
   visit = progress(item.id);
   restoring = true;
-  ({sentences, expressions, structures, waveform} = lesson);
+  ({sentences, expressions, structures} = lesson);
+  tracks = {
+    aria: {
+      path: item.original ? "reading.mp3" : "lessons/" + item.id + ".mp3",
+      starts: sentences.map(s => s.start),
+      duration: lesson.duration,
+      waveform: lesson.waveform
+    }
+  };
+  for (const [key, track] of Object.entries(lesson.voices || {})) {
+    tracks[key] = {...track, path: "lessons/" + item.id + "-" + key + ".mp3"};
+  }
+  const preferred = load("voice", "christopher");
+  const initialVoice = tracks[preferred] ? preferred : "aria";
+  showTrack(initialVoice, positionFor(initialVoice));
   for (const word of expressions) {
     word.key = item.id + "|" + word.phrase;
     word.example = sentences[word.index].en;
@@ -210,19 +355,13 @@ async function openArticle(item, route, last) {
     link.textContent = new URL(item.source).hostname;
     $("source").replaceChildren("根据 ", link, " 改写");
   } else $("source").textContent = "Dayleaf · AI 英语故事";
-  seek.max = lesson.duration;
-  seek.value = visit.time || 0;
-  $("duration").textContent = formatTime(lesson.duration);
-  $("elapsed").textContent = formatTime(Number(seek.value));
-  wasRead = !!visit.time;
-  current = Math.max(0, sentences.findLastIndex(s => s.start <= Number(seek.value)));
   $("today").hidden = false;
   renderPassage();
   renderLists();
   showTab(!visit.notes);
   updateDone();
   drawWave();
-  loadRecording(item, route);
+  loadRecording(initialVoice);
   window.scrollTo(0, visit.y || 0);
   restoring = false;
   capture();
@@ -233,6 +372,10 @@ function leaveArticle() {
   clearTimeout(saveTimer);
   saveTimer = null;
   active = null;
+  request?.abort();
+  request = null;
+  resumeAfterPicker = false;
+  if (picker.open) picker.close();
   audio.pause();
   if (audio.src.startsWith("blob:")) URL.revokeObjectURL(audio.src);
   audio.removeAttribute("src");
@@ -378,8 +521,8 @@ $("save").onclick = () => {
   updateSaveButton($("save"), selectedWord, true);
 };
 $("close").onclick = () => $("definition").close();
-$("definition").onclick = e => {
-  if (e.target !== $("definition")) return;
+picker.onclick = $("definition").onclick = e => {
+  if (e.target !== e.currentTarget) return;
   const rect = e.target.getBoundingClientRect();
   if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
     e.target.close();
@@ -504,7 +647,7 @@ function syncTime() {
   saveSoon();
   const time = audio.currentTime;
   seek.value = time;
-  $("elapsed").textContent = Math.floor(time / 60) + ":" + String(Math.floor(time % 60)).padStart(2, "0");
+  $("elapsed").textContent = formatTime(time);
   const next = Math.max(0, sentences.findLastIndex(s => s.start <= time));
   if (next !== current) {
     current = next;

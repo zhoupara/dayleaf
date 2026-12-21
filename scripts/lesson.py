@@ -4,7 +4,6 @@ import json
 import math
 from datetime import date
 import re
-import subprocess
 import tempfile
 from pathlib import Path
 
@@ -12,6 +11,12 @@ import edge_tts
 import miniaudio
 
 INDEX = Path("library.json")
+VOICES = {
+    "aria": "en-US-AriaNeural",
+    "christopher": "en-US-ChristopherNeural",
+    "oliver": "en-GB-OliverNeural",
+    "hollie": "en-GB-HollieNeural",
+}
 
 
 def read_catalog():
@@ -59,9 +64,9 @@ def prepare(data):
     return dict(sentences=sentences, expressions=words, structures=structures)
 
 
-async def narrate(sentences, target):
+async def narrate(sentences, target, voice):
     text = "\n".join(s["en"] for s in sentences)
-    talk = edge_tts.Communicate(text, "en-US-AriaNeural", rate="-7%", boundary="SentenceBoundary")
+    talk = edge_tts.Communicate(text, VOICES[voice], rate="-7%", boundary="SentenceBoundary")
     offsets = []
     with target.open("wb") as stream:
         async for part in talk.stream():
@@ -74,27 +79,44 @@ async def narrate(sentences, target):
     return offsets
 
 
-def local_voice(sentences, target):
-    # Synthesize each line independently when online narration is unavailable.
-    import wave
-    from piper import PiperVoice
-    model = "en_US-lessac-medium"
-    with tempfile.TemporaryDirectory() as temp:
-        subprocess.run(["python", "-m", "piper.download_voices", model], cwd=temp, check=True)
-        voice = PiperVoice.load(str(Path(temp) / (model + ".onnx")))
-        wav = Path(temp) / "speech.wav"
-        offsets = []
-        with wave.open(str(wav), "wb") as out:
-            rate = voice.config.sample_rate
-            out.setparams((1, 2, rate, 0, "NONE", ""))
-            for sentence in sentences:
-                offsets.append(round(out.tell() / rate, 3))
-                for chunk in voice.synthesize(sentence["en"]):
-                    out.writeframes(chunk.audio_int16_bytes)
-                out.writeframes(bytes(rate // 3 * 2))
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(wav),
-                        "-b:a", "64k", str(target)], check=True)
-    return offsets
+async def render_track(sentences, recording, voice):
+    for attempt in range(3):
+        try:
+            offsets = await asyncio.wait_for(narrate(sentences, recording, voice), timeout=65)
+            break
+        except (TimeoutError, OSError, edge_tts.exceptions.EdgeTTSException, ValueError):
+            if attempt == 2:
+                raise
+            await asyncio.sleep(3 * (attempt + 1))
+    samples = miniaudio.decode_file(str(recording), nchannels=1, sample_rate=24000).samples
+    duration = round(len(samples) / 24000, 3)
+    if not 20 < duration < 210 or offsets[-1] >= duration or offsets != sorted(set(offsets)):
+        raise ValueError("Invalid recording")
+    step = len(samples) // 240
+    peaks = [math.sqrt(max(map(abs, samples[i:i+step]))) for i in range(0, len(samples), step)]
+    peak = max(peaks)
+    return dict(starts=offsets, duration=duration, waveform=[round(10 + 90 * x / peak) for x in peaks])
+
+
+async def record_lesson(day, lesson, *, keep_original=False):
+    # Keep Aria in the original format so existing readers and saved times still work.
+    sentences = lesson["sentences"]
+    tracks = lesson.setdefault("voices", {})
+    with tempfile.TemporaryDirectory(dir="lessons") as temp:
+        for voice in VOICES:
+            if (voice == "aria" and keep_original) or voice in tracks:
+                continue
+            name = day + ("" if voice == "aria" else "-" + voice) + ".mp3"
+            track = await render_track(sentences, Path(temp) / name, voice)
+            if voice == "aria":
+                for sentence, start in zip(sentences, track.pop("starts")):
+                    sentence["start"] = start
+                lesson.update(track)
+            else:
+                tracks[voice] = track
+        for file in Path(temp).glob("*.mp3"):
+            file.replace(Path("lessons") / file.name)
+    write_json(Path("lessons") / (day + ".json"), lesson)
 
 
 def publish(day, data):
@@ -109,27 +131,7 @@ def publish(day, data):
         raise ValueError("Expected an HTTPS source")
     lesson = prepare(data)
     sentences = lesson["sentences"]
-    dest = Path("lessons") / day
-    audio = dest.with_suffix(".mp3")
-    with tempfile.TemporaryDirectory() as temp:
-        recording = Path(temp) / "reading.mp3"
-        try:
-            offsets = asyncio.run(asyncio.wait_for(narrate(sentences, recording), timeout=65))
-        except Exception as error:
-            print("Trying offline voice:", type(error).__name__)
-            offsets = local_voice(sentences, recording)
-        samples = miniaudio.decode_file(str(recording), nchannels=1, sample_rate=24000).samples
-        duration = round(len(samples) / 24000, 3)
-        if not 20 < duration < 210 or offsets[-1] >= duration or offsets != sorted(set(offsets)):
-            raise ValueError("Invalid recording")
-        for sentence, start in zip(sentences, offsets):
-            sentence["start"] = start
-        step = len(samples) // 240
-        peaks = [math.sqrt(max(map(abs, samples[i:i+step]))) for i in range(0, len(samples), step)]
-        lesson["waveform"] = [round(10 + 90 * level / max(peaks)) for level in peaks]
-        lesson["duration"] = duration
-        audio.write_bytes(recording.read_bytes())
-    write_json(dest.with_suffix(".json"), lesson)
+    asyncio.run(record_lesson(day, lesson))
     catalog.append(dict(id=day, title=title, cover=data["cover"], topic=data.get("topic", "英语故事"), source=source,
                         words=sum(len(s["en"].split()) for s in sentences)))
     write_json(INDEX, sorted(catalog, key=lambda item: item["id"]))

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#fcfbf7">
   <title>Dayleaf · 每日英语精读</title>
-  <link rel="stylesheet" href="style.css?v=2">
-  <script defer src="app.js?v=3"></script>
+  <link rel="stylesheet" href="style.css?v=4">
+  <script defer src="app.js?v=4"></script>
 </head>
 <body>
   <header>
@@ -45,11 +45,14 @@
       </div>
       <audio id="audio" preload="auto"></audio>
       <div class="sticky">
-        <div class="player" aria-label="美式英语朗读">
+        <div class="player" role="group" aria-label="英语朗读">
           <button id="prev" title="上一句" aria-label="上一句"><i data-icon="prev"></i></button>
           <button id="play" title="播放" aria-label="播放"><i data-icon="play"></i></button>
           <button id="next" title="下一句" aria-label="下一句"><i data-icon="next"></i></button>
           <div class="track">
+            <button id="voice" aria-haspopup="dialog" aria-controls="voices">
+              <span id="voiceLabel">美式男声</span><i data-icon="chevron"></i>
+            </button>
             <time id="elapsed">0:00</time>
             <div class="wave">
               <canvas aria-hidden="true"></canvas>
@@ -71,13 +74,20 @@
       <article id="passage" lang="en"></article>
       <section id="notes" hidden></section>
       <button id="complete" aria-pressed="false">标记为已学完</button>
-      <footer><span id="source">根据 <a href="https://news.stanford.edu/stories/2014/04/walking-vs-sitting-042414" target="_blank" rel="noopener">Stanford Report</a> 研究报道改写</span> · AI 美式朗读</footer>
+      <footer><span id="source">根据 <a href="https://news.stanford.edu/stories/2014/04/walking-vs-sitting-042414" target="_blank" rel="noopener">Stanford Report</a> 研究报道改写</span> · <span id="narrator"></span></footer>
     </section>
     <section id="saved" hidden>
       <h1>生词本</h1>
       <div id="collection"></div>
     </section>
   </main>
+  <dialog id="voices" aria-labelledby="voiceTitle">
+    <button id="voiceClose" aria-label="关闭"><i data-icon="close"></i></button>
+    <h2 id="voiceTitle">朗读声音</h2>
+    <div id="voiceOptions"></div>
+    <p id="voiceMessage" role="status">点试听比较同一句英文，点声音名称切换。</p>
+    <audio id="sample" preload="none"></audio>
+  </dialog>
   <dialog id="definition" aria-labelledby="term">
     <button id="close" aria-label="关闭"><i data-icon="close"></i></button>
     <h2 id="term" lang="en"></h2>
