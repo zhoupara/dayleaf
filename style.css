@@ -321,3 +321,83 @@ header { position: sticky; top: 0; z-index: 2; background: var(--paper) }
   .track { gap: 6px }
   .voiceChoice small { width: 100%; padding-left: 23px }
 }
+
+#lookup {
+  position: fixed;
+  z-index: 3;
+  right: max(18px, (100vw - 1060px) / 2);
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  min-height: 46px;
+  padding: 0 17px;
+  gap: 7px;
+  border-radius: 24px;
+  color: var(--paper);
+  background: var(--accent);
+  font-weight: 600;
+  font-size: .95rem;
+  box-shadow: 0 4px 14px #102a2233, 0 0 0 2px var(--paper);
+}
+#lookup svg { width: 19px; height: 19px }
+#today { padding-bottom: calc(24px + env(safe-area-inset-bottom)) }
+@media(max-width: 1040px) {
+  #today::after {
+    content: "";
+    position: fixed;
+    inset: auto 0 0;
+    height: calc(83px + env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, var(--paper) 82%);
+    pointer-events: none;
+  }
+  #lookup { bottom: calc(14px + env(safe-area-inset-bottom)) }
+}
+html:has(#dictionary[open]) { overflow: hidden }
+#dictionary {
+  max-height: 85dvh;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+#lookupTitle { margin-bottom: 18px; font-family: inherit; font-size: 1.3rem }
+#lookupClose { position: absolute; top: 12px; right: 12px; width: 42px }
+#lookupForm { display: flex; gap: 9px }
+#query {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--wave);
+  border-radius: 11px;
+  color: var(--text);
+  background: var(--paper);
+  font: inherit;
+  font-size: 1rem;
+}
+#query:focus { outline: 2px solid var(--accent); outline-offset: -1px }
+#lookupForm button, #saveResult {
+  border-radius: 11px;
+  background: var(--accent);
+  color: var(--paper);
+  padding: 9px 16px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+#saveResult { width: 100%; margin-top: 6px }
+#wordList { display: flex; flex-wrap: wrap; gap: 7px }
+#wordList button {
+  background: var(--sage);
+  color: var(--accent);
+  min-height: 36px;
+  padding: 3px 11px;
+  border-radius: 10px;
+  font: 1.06rem var(--serif);
+  max-width: 100%;
+}
+#suggestions p { margin: 20px 0 8px; font-size: .9rem; color: var(--muted) }
+#headword { font: bold 1.85rem/1.15 var(--serif); color: var(--accent); margin: 20px 0 10px }
+#gloss, .entry span { white-space: pre-line; line-height: 1.75 }
+#gloss { margin-top: 0 }
+#context { font: 1.12rem/1.5 var(--serif); padding: 10px 13px; border-radius: 10px; background: var(--sage) }
+#dictionary small { display: block; color: var(--muted); margin-top: 17px }
+#dictionary small a { text-decoration: underline }
+@media(max-width:680px) {
+  #dictionary { margin: max(9dvh, env(safe-area-inset-top)) auto auto; padding: 22px 18px }
+}

@@ -4,6 +4,7 @@ const seek = $("seek");
 const canvas = document.querySelector("canvas");
 const root = document.documentElement;
 const paths = {
+  search: "M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6",
   chevron: "M6 9l6 6 6-6",
   bookmark: "M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1Z",
   moon: "M21 13a9 9 0 1 1-10-10 7.6 7.6 0 0 0 10 10Z",
@@ -376,6 +377,7 @@ function leaveArticle() {
   request = null;
   resumeAfterPicker = false;
   if (picker.open) picker.close();
+  if ($("dictionary").open) $("dictionary").close();
   audio.pause();
   if (audio.src.startsWith("blob:")) URL.revokeObjectURL(audio.src);
   audio.removeAttribute("src");
@@ -516,12 +518,143 @@ function toggleWord(word) {
   persist("bookmarks", saved);
   renderLists();
 }
+
+const dictionary = $("dictionary");
+const query = $("query");
+let ranges;
+let lookupVersion = 0;
+let resultWord;
+
+// The index lists the first headword in each alphabetically sorted file.
+async function findEntry(term) {
+  if (!ranges) ranges = await json("dictionary/index.json");
+  const file = ranges.findLastIndex(first => first <= term);
+  if (file < 0) return null;
+  const entries = await json("dictionary/" + file + ".json");
+  return Object.hasOwn(entries, term) ? entries[term] : null;
+}
+
+function normalizeTerm(text) {
+  return text.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/^\p{P}+|\p{P}+$/gu, "");
+}
+
+function wordsIn(text) {
+  return text.toLowerCase().replace(/’/g, "'").match(/[a-z]+(?:[-'][a-z]+)*/g) || [];
+}
+
+function suggestWords() {
+  const top = document.querySelector(".sticky").getBoundingClientRect().bottom;
+  const visible = sentenceNodes.filter(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.bottom > top && rect.top < innerHeight;
+  });
+  const text = visible.length ? visible.map(node => node.textContent).join(" ") : sentences[current].en;
+  const words = [...new Set(wordsIn(text))].filter(term => term.length > 3).slice(0, 8);
+  $("wordList").replaceChildren();
+  for (const term of words) {
+    const button = document.createElement("button");
+    button.textContent = term;
+    button.onclick = () => {
+      query.value = term;
+      searchWord();
+    };
+    $("wordList").append(button);
+  }
+  $("suggestions").hidden = !words.length;
+}
+
+function lookupMessage(message) {
+  $("result").hidden = true;
+  $("lookupStatus").hidden = !message;
+  $("lookupStatus").textContent = message;
+  $("suggestions").hidden = !!message || !$("wordList").childElementCount;
+}
+
+async function searchWord() {
+  const version = ++lookupVersion;
+  const term = normalizeTerm(query.value);
+  if (!/^[a-z]+(?:[-'][a-z]+)*$/.test(term)) {
+    lookupMessage("请输入一个英文单词，例如 ocean。");
+    query.focus();
+    return;
+  }
+  query.value = term;
+  query.blur();
+  lookupMessage("正在查词…");
+  const annotated = expressions.find(word => word.phrase.toLowerCase() === term);
+  const sentence = sentences.find(s => wordsIn(s.en).includes(term));
+  let entry;
+  try {
+    entry = await findEntry(term);
+  } catch {
+    if (version !== lookupVersion) return;
+    if (!annotated) return lookupMessage("词典暂时无法加载，请检查网络后重新查询。");
+  }
+  if (version !== lookupVersion) return;
+  if (!entry && !annotated) return lookupMessage("没有找到这个词，请检查拼写或试试原形。");
+
+  const [meaning, base, baseMeaning] = entry || [];
+  const definitions = [];
+  if (annotated) definitions.push("文中义 · " + annotated.meaning);
+  if (meaning) definitions.push(meaning);
+  if (base) definitions.push("原形 " + base + "\n" + baseMeaning);
+  const gloss = definitions.join("\n\n");
+  resultWord = annotated || {
+    key: "dictionary|" + term,
+    phrase: term,
+    meaning: gloss,
+    example: sentence?.en || "",
+    note: sentence?.zh || "",
+    article: sentence ? active.id : null
+  };
+  $("lookupStatus").hidden = true;
+  $("headword").textContent = term;
+  $("gloss").textContent = gloss;
+  $("context").hidden = !sentence;
+  $("context").textContent = sentence?.en || "";
+  updateSaveButton($("saveResult"), resultWord, true);
+  $("result").hidden = false;
+}
+
+function selectedTerm() {
+  const selection = window.getSelection();
+  if (!selection || !$("today").contains(selection.anchorNode)) return "";
+  const term = normalizeTerm(selection.toString());
+  return /^[a-z]+(?:[-'][a-z]+)*$/.test(term) ? term : "";
+}
+// Capture a native text selection before tapping the button clears it.
+let selectionBeforeTap = "";
+$("lookup").onpointerdown = () => selectionBeforeTap = selectedTerm();
+$("lookup").onclick = () => {
+  audio.pause();
+  query.value = selectionBeforeTap || selectedTerm();
+  selectionBeforeTap = "";
+  suggestWords();
+  lookupMessage("");
+  dictionary.showModal();
+  if (query.value) searchWord();
+};
+$("lookupForm").onsubmit = event => {
+  event.preventDefault();
+  searchWord();
+};
+query.oninput = () => {
+  lookupVersion++;
+  lookupMessage("");
+};
+$("saveResult").onclick = () => {
+  toggleWord(resultWord);
+  updateSaveButton($("saveResult"), resultWord, true);
+};
+$("lookupClose").onclick = () => dictionary.close();
+dictionary.onclose = () => lookupVersion++;
+
 $("save").onclick = () => {
   toggleWord(selectedWord);
   updateSaveButton($("save"), selectedWord, true);
 };
 $("close").onclick = () => $("definition").close();
-picker.onclick = $("definition").onclick = e => {
+dictionary.onclick = picker.onclick = $("definition").onclick = e => {
   if (e.target !== e.currentTarget) return;
   const rect = e.target.getBoundingClientRect();
   if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
@@ -540,7 +673,7 @@ function renderEntry(target, word) {
   const button = entry.querySelector("button");
   updateSaveButton(button, word, false);
   button.onclick = () => toggleWord(word);
-  if (target === "collection") {
+  if (target === "collection" && word.article) {
     const link = document.createElement("a");
     link.href = "#read/" + word.article;
     link.textContent = catalog.find(item => item.id === word.article)?.title || "原文";
@@ -638,7 +771,8 @@ function updateHighlight(follow) {
   if (!follow || $("passage").hidden) return;
   const node = sentenceNodes[current];
   const rect = node.getBoundingClientRect();
-  if (rect.top < document.querySelector(".sticky").getBoundingClientRect().bottom || rect.bottom > innerHeight - 24) {
+  const visibleBottom = $("lookup").getBoundingClientRect().top;
+  if (rect.top < document.querySelector(".sticky").getBoundingClientRect().bottom || rect.bottom > visibleBottom) {
     node.scrollIntoView({block: "center", behavior: "smooth"});
   }
 }
